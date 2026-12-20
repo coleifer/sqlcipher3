@@ -22,6 +22,9 @@
 # 3. This notice may not be removed or altered from any source distribution.
 
 import os
+import pathlib
+import sys
+import tempfile
 import unittest
 
 from sqlcipher3 import dbapi2 as sqlite
@@ -313,13 +316,49 @@ class TestBusyHandlerTimeout(unittest.TestCase):
         self.assertEqual(accum, [])
 
 
+class AuditTests(unittest.TestCase):
+    handler = None
+
+    @classmethod
+    def setUpClass(cls):
+        # Audit hooks cannot be removed, so defer to a handler that can.
+        def hook(event, args):
+            if cls.handler and event == 'sqlite3.connect':
+                cls.handler(args)
+        sys.addaudithook(hook)
+
+    def set_handler(self, handler):
+        self.addCleanup(setattr, AuditTests, 'handler', None)
+        AuditTests.handler = handler
+
+    def test_ConnectEvent(self):
+        events = []
+        self.set_handler(events.append)
+        path = pathlib.PurePath(':memory:')
+        sqlite.connect(path).close()
+        sqlite.connect(database=path).close()
+        # The hook receives the original argument.
+        self.assertEqual(events, [(path,), (path,)])
+
+    def test_HookPreventsOpen(self):
+        def handler(args):
+            raise PermissionError('denied')
+        self.set_handler(handler)
+        with tempfile.TemporaryDirectory() as tmp:
+            filename = os.path.join(tmp, 'test.db')
+            with self.assertRaises(PermissionError):
+                sqlite.connect(filename)
+            self.assertFalse(os.path.exists(filename))
+
+
 def suite():
     loader = unittest.TestLoader()
     tests = [loader.loadTestsFromTestCase(t) for t in (
         CollationTests,
         ProgressTests,
         TraceCallbackTests,
-        TestBusyHandlerTimeout)]
+        TestBusyHandlerTimeout,
+        AuditTests)]
     return unittest.TestSuite(tests)
 
 def test():

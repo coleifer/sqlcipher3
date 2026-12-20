@@ -95,6 +95,7 @@ int pysqlite_connection_init(pysqlite_Connection* self, PyObject* args, PyObject
     };
 
     const char* database;
+    PyObject* database_arg;
     PyObject* database_obj;
     int detect_types = 0;
     PyObject* isolation_level = NULL;
@@ -107,12 +108,21 @@ int pysqlite_connection_init(pysqlite_Connection* self, PyObject* args, PyObject
     double timeout = 5.0;
     int rc;
 
-    if (!PyArg_ParseTupleAndKeywords(args, kwargs, "O&|diOiOipiz", kwlist,
-                                     PyUnicode_FSConverter, &database_obj, &timeout, &detect_types,
+    if (!PyArg_ParseTupleAndKeywords(args, kwargs, "O|diOiOipiz", kwlist,
+                                     &database_arg, &timeout, &detect_types,
                                      &isolation_level, &check_same_thread,
                                      &factory, &cached_statements, &uri,
                                      &flags, &vfs))
     {
+        return -1;
+    }
+
+    /* Audit hooks receive the original argument, as in CPython. */
+    if (PySys_Audit("sqlite3.connect", "O", database_arg) < 0) {
+        return -1;
+    }
+
+    if (!PyUnicode_FSConverter(database_arg, &database_obj)) {
         return -1;
     }
 
