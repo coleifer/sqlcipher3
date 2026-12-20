@@ -93,6 +93,37 @@ class ModuleTests(unittest.TestCase):
         self.assertEqual(e.sqlite_errorname, "SQLITE_CANTOPEN")
         self.assertEqual(str(e), "unable to open database file")
 
+    def test_ExtendedErrorCode(self):
+        con = sqlite.connect(':memory:')
+        self.addCleanup(con.close)
+        con.execute('create table test(name unique)')
+        con.execute('insert into test values (1)')
+        with self.assertRaises(sqlite.IntegrityError) as cm:
+            con.execute('insert into test values (1)')
+        e = cm.exception
+        self.assertEqual(e.sqlite_errorcode, sqlite.SQLITE_CONSTRAINT_UNIQUE)
+        self.assertEqual(e.sqlite_errorname, 'SQLITE_CONSTRAINT_UNIQUE')
+        self.assertEqual(e.sqlite_errorcode & 0xff, sqlite.SQLITE_CONSTRAINT)
+
+    def test_ExtendedErrorCodeBusySnapshot(self):
+        self.addCleanup(unlink, TESTFN)
+        con1 = sqlite.connect(TESTFN, isolation_level=None)
+        self.addCleanup(con1.close)
+        con2 = sqlite.connect(TESTFN, isolation_level=None)
+        self.addCleanup(con2.close)
+        con1.execute('pragma journal_mode=wal')
+        con1.execute('create table test(id)')
+
+        # Write from a snapshot made stale by the other connection.
+        con1.execute('begin')
+        con1.execute('select * from test').fetchall()
+        con2.execute('insert into test values (1)')
+        with self.assertRaises(sqlite.OperationalError) as cm:
+            con1.execute('insert into test values (2)')
+        e = cm.exception
+        self.assertEqual(e.sqlite_errorcode, sqlite.SQLITE_BUSY_SNAPSHOT)
+        self.assertEqual(e.sqlite_errorname, 'SQLITE_BUSY_SNAPSHOT')
+
 class ConnectionTests(unittest.TestCase):
 
     def setUp(self):

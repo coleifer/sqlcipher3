@@ -42,9 +42,10 @@ int pysqlite_step(sqlite3_stmt* statement, pysqlite_Connection* connection)
 int _pysqlite_seterror(sqlite3* db)
 {
     PyObject *exc_class;
-    int errorcode = sqlite3_errcode(db);
+    int errorcode = sqlite3_extended_errcode(db);
 
-    switch (errorcode)
+    /* The low byte is the primary result code. */
+    switch (errorcode & 0xff)
     {
         case SQLITE_OK:
             PyErr_Clear();
